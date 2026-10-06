@@ -1,0 +1,211 @@
+{
+  "game_state": {
+    "day_time": 12.762799999999654,
+    "day": 1,
+    "weather": "sunny",
+    "weather_timer": 48.14200000000039,
+    "money": 500,
+    "exp": 16,
+    "level": 1,
+    "exp_needed": 100,
+    "energy": 78,
+    "max_energy": 100,
+    "health": 100,
+    "max_health": 100,
+    "season": 0,
+    "season_timer": 0,
+    "achievements": [],
+    "tutorial_shown": false,
+    "zoom": 1.0,
+    "last_day": 1,
+    "energy_used_today": 22,
+    "player_name": "pema",
+    "player_grade": "Easy",
+    "player_character": "girl",
+    "certificate_ready": false,
+    "certificate_awarded": false
+  },
+  "inventory": {
+    "wheat_seed": 11,
+    "corn_seed": 10,
+    "carrot_seed": 0,
+    "potato_seed": 0,
+    "cabbage_seed": 0,
+    "tomato_seed": 0,
+    "onion_seed": 0,
+    "chilli_seed": 0,
+    "wheat": 0,
+    "corn": 0,
+    "carrot": 0,
+    "potato": 0,
+    "cabbage": 0,
+    "tomato": 0,
+    "onion": 0,
+    "chilli": 0,
+    "orange": 0,
+    "apple": 0,
+    "milk": 0,
+    "egg": 0
+  },
+  "player": {
+    "x": 26,
+    "y": 3
+  },
+  "quiz": {
+    "quiz_taken_today": false,
+    "last_day": -1
+  },
+  "fruit_trees": [
+    {
+      "type": "orange",
+      "x": 5,
+      "y": 3,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    },
+    {
+      "type": "apple",
+      "x": 32,
+      "y": 5,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    },
+    {
+      "type": "apple",
+      "x": 3,
+      "y": 30,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    },
+    {
+      "type": "orange",
+      "x": 36,
+      "y": 28,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    },
+    {
+      "type": "orange",
+      "x": 12,
+      "y": 34,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    },
+    {
+      "type": "apple",
+      "x": 25,
+      "y": 2,
+      "has_fruits": true,
+      "fruit_regrow_timer": 0
+    }
+  ],
+  "vending_machines": [
+    {
+      "x": 21,
+      "y": 4
+    }
+  ],
+  "barn_storage": {
+    "wheat": 0,
+    "corn": 0,
+    "carrot": 0,
+    "potato": 0,
+    "cabbage": 0,
+    "tomato": 0,
+    "onion": 0,
+    "chilli": 0,
+    "orange": 0,
+    "apple": 0,
+    "milk": 0,
+    "egg": 0
+  },
+  "truck_cargo": {
+    "wheat": 9
+  },
+  "world": {
+    "crop_system_version": 3,
+    "crops": {},
+    "animal_products_timers": {
+      "cow_milk_timer": 0,
+      "chicken_egg_timer": 2.763000000000001
+    },
+    "egg_spots": {
+      "23,23": {
+        "ready": true,
+        "timer": 0.0
+      },
+      "25,23": {
+        "ready": true,
+        "timer": 0.0
+      },
+      "24,26": {
+        "ready": true,
+        "timer": 0.0
+      }
+    },
+    "cow_farm_unlocked": false,
+    "hen_farm_unlocked": false,
+    "animals": [
+      {
+        "species": "cow",
+        "x": 1727.1181996680361,
+        "y": 1277.3400849220159,
+        "product_ready": true,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      },
+      {
+        "species": "cow",
+        "x": 1501.5062183167943,
+        "y": 1053.8584450019937,
+        "product_ready": true,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      },
+      {
+        "species": "cow",
+        "x": 1779.314556441289,
+        "y": 1311.9811352238535,
+        "product_ready": true,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      },
+      {
+        "species": "chicken",
+        "x": 1047.2029846478015,
+        "y": 1239.6062700421353,
+        "product_ready": false,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      },
+      {
+        "species": "chicken",
+        "x": 1196.1954560975212,
+        "y": 1186.6932959212781,
+        "product_ready": false,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      },
+      {
+        "species": "chicken",
+        "x": 1041.4335732952209,
+        "y": 1183.6351989529537,
+        "product_ready": false,
+        "product_cooldown": 0.0,
+        "fed_recently": false
+      }
+    ]
+  },
+  "question_manager": {
+    "difficulty": "Easy",
+    "phase": "marketplace",
+    "recent_signatures": [
+      "2b78b50457d1943508a2f2be2c3ff6f18a673ad8",
+      "4e94e2aeeb390f2d95c6452197c6354199529b8c",
+      "aa32c1ce9c3b299c03947171911021dbc53f8283",
+      "be090b0ea3a39c0533590c6059018aac8f7c8ffd",
+      "9e39b678fecdf8def1bebd8fe175724f26802a86"
+    ],
+    "counter": 5
+  }
+}

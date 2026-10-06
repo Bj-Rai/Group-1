@@ -26,9 +26,22 @@ MEDIAN_COLOR = (168, 168, 172)
 GUARDRAIL_POST = (70, 74, 80)
 GUARDRAIL_BEAM = (196, 200, 206)
 GUARDRAIL_SHADOW = (120, 124, 132)
+GUARDRAIL_COLOR = GUARDRAIL_BEAM
 REFLECTOR_COLOR = (255, 255, 255)
-SKYLINE_FAR = (152, 175, 200)
-SKYLINE_NEAR = (112, 138, 168)
+SKYLINE_FAR = (140, 165, 145)   # soft traditional hill/town tones (no modern blue skyline)
+SKYLINE_NEAR = (115, 145, 120)
+
+# Rich roadside landscape palette. These colours keep the existing Bhutanese
+# green palette, but add enough variation that the land beyond the fences does
+# not look like one flat green rectangle.
+FIELD_DARK = (74, 132, 66)
+FIELD_MID = (91, 151, 72)
+FIELD_LIGHT = (112, 169, 82)
+FIELD_SOFT = (132, 178, 91)
+FIELD_SHADOW = (66, 120, 61)
+FIELD_LINE = (76, 128, 62)
+EARTH_PATCH = (132, 119, 82)
+STONE_LIGHT = (166, 162, 140)
 
 # Fonts cached once (avoids per-frame allocation in draw loops)
 _FONT_CACHE = {}
@@ -337,17 +350,23 @@ class CityBackground:
         pygame.draw.circle(surf, (200, 160, 50), (x, y - 36), 2)
 
     def _draw_terraced_hill(self, surf, pts, span, base_y):
+        """Terraced hills with varied greens so they don't look like flat solid bands."""
         offset = self.drift % span
-        for layer in range(3):
-            col = (105, 155, 85) if layer % 2 == 0 else (120, 170, 95)
+        layer_cols = [
+            (100, 150, 80),
+            (115, 165, 90),
+            (95, 145, 75),
+            (120, 170, 95),
+        ]
+        for layer in range(4):
+            col = layer_cols[layer % len(layer_cols)]
             for base_off in (-offset, -offset + span):
-                shifted = [(x + base_off, y + layer * 3) for x, y in pts]
+                shifted = [(x + base_off, y + layer * 4) for x, y in pts]
                 poly = [(shifted[0][0], self.h)] + shifted + [(shifted[-1][0], self.h)]
                 pygame.draw.polygon(surf, col, poly)
-                if layer < 2:
-                    line_pts = [(p[0], p[1] + 3) for p in shifted]
-                    if len(line_pts) > 1:
-                        pygame.draw.lines(surf, (85, 115, 65), False, line_pts, 1)
+                if layer < 3 and len(shifted) > 1:
+                    line_pts = [(p[0], p[1] + 2) for p in shifted]
+                    pygame.draw.lines(surf, (80, 110, 60), False, line_pts, 1)
 
     def draw(self, surf, camera_z, progress, horizon_y=None):
         hy = self.horizon_y if horizon_y is None else int(horizon_y)
@@ -380,25 +399,24 @@ class CityBackground:
             b.draw(surf, self.w)
         y_shift = hy - self.horizon_y
         scale_boost = 1.0 + 0.3 * progress
-        
-        self._draw_hill(surf, self.mountain_far, self.w * 1.6, (140, 165, 195), y_extra=y_shift)
-        self._draw_hill(surf, self.mountain_near, self.w * 1.6, (110, 145, 130), y_extra=y_shift)
-        
-        offset = self.drift % (self.w * 1.6)
-        for dx in self.dzong_positions:
-            for base_off in (-offset, -offset + self.w * 1.6):
-                adjusted_dx = dx + base_off
-                if -100 <= adjusted_dx <= self.w + 100:
-                    self._draw_distant_dzong(surf, adjusted_dx, hy - 45 + y_shift)
 
+        # Layered Himalayan ranges (distant snowy peaks → mid green mountains → near hills)
+        self._draw_hill(surf, self.mountain_snow, self.w * 1.6, (195, 210, 225), y_extra=y_shift - 8)
+        self._draw_hill(surf, self.mountain_back, self.w * 1.6, (155, 180, 200), y_extra=y_shift - 4)
+        self._draw_hill(surf, self.mountain_far, self.w * 1.6, (130, 160, 145), y_extra=y_shift)
+        self._draw_hill(surf, self.mountain_near, self.w * 1.6, (100, 145, 115), y_extra=y_shift + 2)
+
+        # Soft traditional town / village clusters (low, warm, non-skyscraper)
         base_far = hy + 2
         base_near = hy + 6
         self._draw_skyline(surf, self.buildings_far, self.w * 1.6, base_far)
-        self._draw_skyline(surf, self.buildings_near, self.w * 1.6, base_near + 6 * scale_boost)
-        
+        self._draw_skyline(surf, self.buildings_near, self.w * 1.6, base_near + 4 * scale_boost)
+
+        # Terraced rice / farming hills (classic Bhutanese landscape)
         self._draw_terraced_hill(surf, self.terraced_hill_1, self.w * 1.6, hy + y_shift)
         self._draw_terraced_hill(surf, self.terraced_hill_2, self.w * 1.6, hy + 8 + y_shift)
-        
+
+        # Foreground lush green hills
         self._draw_hill(surf, self.hill_far_pts, self.w * 1.6, HILL_FAR, y_extra=y_shift)
         self._draw_hill(surf, self.hill_near_pts, self.w * 1.6, HILL_NEAR, y_extra=y_shift)
 
@@ -443,11 +461,23 @@ class Road:
         self._add_sprites()
 
     def get_lane_x(self, lane, direction="player"):
+        """Return a lane offset from the road centerline.
+
+        Vehicle x positions are stored relative to the road centerline; the
+        current road curvature is applied separately when the vehicle is
+        projected/drawn. Keeping this as an offset prevents AI cars from
+        drifting onto the grass on curves.
+        """
+        lane = float(lane)
         if direction == "player":
             return (lane - 1.0) * LANE_WIDTH
-        else:
-            opp_center = HALF_ROAD + MEDIAN_WIDTH + HALF_ROAD
-            return opp_center + (lane - 1.0) * LANE_WIDTH
+        opp_center = HALF_ROAD + MEDIAN_WIDTH + HALF_ROAD
+        return opp_center + (lane - 1.0) * LANE_WIDTH
+
+    def get_vehicle_world_x(self, z, lane_x):
+        """Convert a lane-relative x position into the road-relative world x
+        used by the renderer at a particular z position."""
+        return self.get_road_x(z) + lane_x
 
     def _safe_offset(self, side, clearance):
         if side < 0:
@@ -457,7 +487,7 @@ class Road:
     def _world_half_width(self, stype, scale):
         base_px = {
             'house': 80, 'warehouse': 90, 'gas_station': 80, 'shop': 50,
-            'pine': 12, 'tree': 18, 'bush': 11, 'rock': 10,
+            'pine': 12, 'tree': 18, 'bush': 11, 'rock': 10, 'flowers': 8,
             'streetlight': 6, 'utility_pole': 9, 'reflector_post': 2,
             'sign_curve': 18, 'sign_speed': 16, 'sign_exit': 20,
             'bridge_railing': 5, 'guardrail': 4,
@@ -594,79 +624,92 @@ class Road:
                     seg.sprites.append({'type': 'bridge_railing', 'side': side, 'offset': self._safe_offset(side, 20)})
 
             if not seg.is_bridge:
-                # Retaining walls & Fences
-                if seg.index % 4 == 0:
-                    if abs(seg.curve) > 0.5 or (is_rural and random.random() < 0.3):
-                        side = -1 if random.random() < 0.5 else 1
-                        seg.sprites.append({'type': 'stone_wall', 'side': side, 'offset': self._safe_offset(side, 120), 'scale': 1.0})
-                    elif is_rural and random.random() < 0.2:
-                        side = -1 if random.random() < 0.5 else 1
-                        seg.sprites.append({'type': 'wooden_fence', 'side': side, 'offset': self._safe_offset(side, 140), 'scale': 1.0})
+                # Fences are rendered continuously for the entire highway in
+                # _draw_continuous_fence below. Do not create separate fence
+                # sprites here, otherwise they would overlap and look broken.
+                # Removed the old grey stone-wall decoration. It appeared as
+                # a strange grey slab sticking out through the wooden roadside
+                # fence. The continuous wooden fence is now the only roadside
+                # barrier in these sections.
 
-                # Prayer Flags
-                if seg.index % 45 == 0:
-                    side = 1 if random.random() < 0.5 else -1
-                    seg.sprites.append({'type': 'prayer_flags', 'side': side, 'offset': self._safe_offset(side, 200 + random.random() * 100), 'scale': 1.0})
+                # Prayer flags
+                if seg.index % 40 == 0:
+                    side = -1 if random.random() < 0.55 else 1
+                    seg.sprites.append({'type': 'prayer_flags', 'side': side, 'offset': self._safe_offset(side, 280 + random.random() * 120), 'scale': 1.0})
 
-                # Chortens
-                if seg.index % 120 == 0:
-                    side = -1 if random.random() < 0.5 else 1
-                    seg.sprites.append({'type': 'chorten', 'side': side, 'offset': self._safe_offset(side, 250 + random.random() * 150), 'scale': 1.2})
+                # Chortens (occasional)
+                if seg.index % 100 == 0:
+                    side = 1 if random.random() < 0.6 else -1
+                    seg.sprites.append({'type': 'chorten', 'side': side, 'offset': self._safe_offset(side, 400 + random.random() * 150), 'scale': 1.0})
 
-                # TREES (Dense, layered, clustered)
-                # Background forest layer
-                if random.random() < 0.7:
-                    side = -1 if random.random() < 0.5 else 1
-                    dist = 400 + random.random() * 600
-                    ttype = random.choice(['blue_pine', 'blue_pine', 'broadleaf', 'cypress'])
-                    tscale = 1.5 + random.random() * 2.0
-                    seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale, 'bg': True})
-                
-                # Midground trees (Clustered)
-                if random.random() < 0.45:
-                    cluster_size = random.randint(2, 4)
-                    for _ in range(cluster_size):
-                        side = -1 if random.random() < 0.5 else 1
+                # TREES – sparse, naturally spaced field trees.
+                # Keep the area immediately beside the fence OPEN so the scene
+                # does not become a wall of foliage. Trees are pushed deeper into
+                # the fields and appear less frequently.
+                for side in (-1, 1):
+                    if random.random() < 0.26:
+                        dist = 620 + random.random() * 520
                         ttype = random.choice(['blue_pine', 'broadleaf', 'pine'])
-                        tscale = 0.9 + random.random() * 0.9
-                        dist = 200 + random.random() * 250
-                        seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale})
-                        
-                # Foreground trees (Large, near road)
-                if random.random() < 0.15:
-                    side = -1 if random.random() < 0.5 else 1
-                    ttype = random.choice(['blue_pine', 'broadleaf'])
-                    tscale = 1.5 + random.random() * 1.0
-                    dist = 140 + random.random() * 60
-                    seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale})
+                        tscale = 0.55 + random.random() * 0.45
+                        seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale, 'bg': True})
 
-                # BUILDINGS & ROADSIDE ACTIVITY (Transition from rural to urban)
-                if seg.index % 2 == 0:
-                    side = -1 if random.random() < 0.8 else 1
-                    
+                # Middle field layer – occasional isolated trees, with lots of
+                # breathing room between them.
+                for side in (-1, 1):
+                    if random.random() < 0.38:
+                        dist = 980 + random.random() * 800
+                        ttype = random.choice(['blue_pine', 'broadleaf', 'pine'])
+                        tscale = 0.44 + random.random() * 0.45
+                        seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale, 'bg': True})
+
+                # Far background – a few tiny silhouettes only, so the horizon
+                # has depth without creating another dense tree row.
+                for side in (-1, 1):
+                    if random.random() < 0.24:
+                        dist = 1650 + random.random() * 1100
+                        ttype = random.choice(['blue_pine', 'broadleaf'])
+                        tscale = 0.30 + random.random() * 0.30
+                        seg.sprites.append({'type': ttype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': tscale, 'bg': True})
+
+                # Ground cover – spread well beyond the fence.
+                if random.random() < 0.48:
+                    for _ in range(random.randint(1, 4)):
+                        side = -1 if random.random() < 0.55 else 1
+                        dist = 280 + random.random() * 650
+                        bscale = 0.45 + random.random() * 0.85
+                        seg.sprites.append({'type': 'bush', 'side': side, 'offset': self._safe_offset(side, dist), 'scale': bscale})
+                if random.random() < 0.30:
+                    side = -1 if random.random() < 0.5 else 1
+                    dist = 300 + random.random() * 600
+                    seg.sprites.append({'type': 'rock', 'side': side, 'offset': self._safe_offset(side, dist), 'scale': 0.45 + random.random() * 0.8})
+                if random.random() < 0.48:
+                    side = -1 if random.random() < 0.55 else 1
+                    dist = 300 + random.random() * 700
+                    seg.sprites.append({'type': 'flowers', 'side': side, 'offset': self._safe_offset(side, dist), 'scale': 0.45 + random.random() * 0.75})
+
+                # BUILDINGS — left side of the road is kept natural (no houses).
+                # Only a few buildings on the RIGHT side, sparse, well off the road.
+                if seg.index % 3 == 0:
+                    side = 1   # right side only
                     if is_rural:
-                        if random.random() < 0.18:
-                            btype = random.choice(['bhutan_house', 'bhutan_house', 'farmhouse'])
-                            bscale = 0.9 + random.random() * 0.5
-                            dist = 300 + random.random() * 200
+                        if random.random() < 0.10:
+                            btype = random.choice(['bhutan_house', 'farmhouse'])
+                            bscale = 0.8 + random.random() * 0.35
+                            dist = 520 + random.random() * 260
                             seg.sprites.append({'type': btype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': bscale, 'variant': random.randint(0, 2)})
-                        if random.random() < 0.08:
-                            seg.sprites.append({'type': 'rice_field', 'side': side, 'offset': self._safe_offset(side, 350 + random.random() * 200), 'scale': 1.0})
-                            
+                        if random.random() < 0.06:
+                            seg.sprites.append({'type': 'rice_field', 'side': side, 'offset': self._safe_offset(side, 560 + random.random() * 200), 'scale': 1.0})
                     elif is_suburban:
-                        if random.random() < 0.40:
-                            btype = random.choice(['tea_stall', 'fruit_stall', 'craft_shop', 'general_store', 'restaurant'])
-                            bscale = 0.8 + random.random() * 0.5
-                            dist = 200 + random.random() * 150
+                        if random.random() < 0.18:
+                            btype = random.choice(['tea_stall', 'fruit_stall', 'craft_shop', 'general_store'])
+                            bscale = 0.7 + random.random() * 0.35
+                            dist = 480 + random.random() * 180
                             seg.sprites.append({'type': btype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': bscale, 'variant': random.randint(0, 2)})
-                        if random.random() < 0.15:
-                            seg.sprites.append({'type': 'bhutan_house', 'side': side, 'offset': self._safe_offset(side, 350 + random.random() * 150), 'scale': 0.9 + random.random() * 0.5, 'variant': random.randint(0, 2)})
-                            
                     elif is_urban:
-                        if random.random() < 0.65:
-                            btype = random.choice(['urban_shop', 'urban_shop', 'restaurant', 'general_store', 'bus_stop'])
-                            bscale = 1.0 + random.random() * 0.6
-                            dist = 180 + random.random() * 120
+                        if random.random() < 0.25:
+                            btype = random.choice(['urban_shop', 'restaurant', 'general_store', 'bus_stop'])
+                            bscale = 0.85 + random.random() * 0.4
+                            dist = 450 + random.random() * 160
                             seg.sprites.append({'type': btype, 'side': side, 'offset': self._safe_offset(side, dist), 'scale': bscale, 'variant': random.randint(0, 2)})
 
     def find_segment(self, z):
@@ -758,12 +801,48 @@ class Road:
                 grass_right = [(opp_center_near + wn, yn), (self.screen_w, yn), (self.screen_w, yf), (opp_center_far + wf, yf)]
                 pygame.draw.polygon(surf, grass_col, grass_left)
                 pygame.draw.polygon(surf, grass_col, grass_right)
+                # Layered grass tones next to the road (breaks up flat green)
+                edge_grass = _lerp_color((75 + gv, 145 + gv, 60 + gv // 2), (160, 180, 190), haze_t)
+                mid_grass  = _lerp_color((88 + gv, 155 + gv, 70 + gv // 2), (168, 185, 195), haze_t)
+                eg_w = wn * 0.16
+                eg_wf = wf * 0.16
+                mg_w = wn * 0.45
+                mg_wf = wf * 0.45
+                # Mid band
+                pygame.draw.polygon(surf, mid_grass, [
+                    (sn - wn - mg_w, yn), (sn - wn - eg_w, yn),
+                    (sf - wf - eg_wf, yf), (sf - wf - mg_wf, yf)
+                ])
+                pygame.draw.polygon(surf, mid_grass, [
+                    (opp_center_near + wn + eg_w, yn), (opp_center_near + wn + mg_w, yn),
+                    (opp_center_far + wf + mg_wf, yf), (opp_center_far + wf + eg_wf, yf)
+                ])
+                # Darker edge strip
+                pygame.draw.polygon(surf, edge_grass, [
+                    (sn - wn - eg_w, yn), (sn - wn, yn),
+                    (sf - wf, yf), (sf - wf - eg_wf, yf)
+                ])
+                pygame.draw.polygon(surf, edge_grass, [
+                    (opp_center_near + wn, yn), (opp_center_near + wn + eg_w, yn),
+                    (opp_center_far + wf + eg_wf, yf), (opp_center_far + wf, yf)
+                ])
 
-            base_road = ROAD_DARK if seg.asphalt_noise < 0.33 else ROAD_MID if seg.asphalt_noise < 0.66 else ROAD_LIGHT
+            # FIX: texture the enormous landscape OUTSIDE the roadside fences.
+            # This is drawn before the asphalt, so it can never cover the road.
+            self._draw_outer_landscape(
+                surf, seg, sn, sf, yn, yf, wn, wf,
+                opp_center_near, opp_center_far, scn, sc_far
+            )
+
+            # SMOOTH ASPHALT: use one stable base tone instead of randomly
+            # changing the entire road colour every segment.  The old
+            # per-segment colours created visible horizontal bands that made
+            # the highway look bumpy/striped.
+            base_road = ROAD_MID
             road_col = _lerp_color(base_road, (145, 150, 155), haze_t)
             shoulder_col = _lerp_color((150, 145, 135), (185, 180, 170), haze_t)
             median_col = _lerp_color((168, 168, 172), (185, 185, 188), haze_t)
-
+            
             shoulder_w_near = wn * 0.09
             shoulder_w_far = wf * 0.09
             pygame.draw.polygon(surf, shoulder_col, [(sn - wn, yn), (sn - wn + shoulder_w_near, yn), (sf - wf + shoulder_w_far, yf), (sf - wf, yf)])
@@ -772,14 +851,14 @@ class Road:
             road_poly = [(sn - wn + shoulder_w_near, yn), (sn + wn - shoulder_w_near, yn), (sf + wf - shoulder_w_far, yf), (sf - wf + shoulder_w_near, yf)]
             pygame.draw.polygon(surf, road_col, road_poly)
 
-            if seg.asphalt_noise > 0.8 and scn > 0.12:
-                patch_col = _lerp_color((base_road[0] - 10, base_road[1] - 10, base_road[2] - 10), (145, 150, 155), haze_t)
-                lane = seg.index % NUM_LANES
-                px0 = sn - wn + shoulder_w_near + (2 * wn - 2 * shoulder_w_near) * (lane / NUM_LANES)
-                px1 = sn - wn + shoulder_w_near + (2 * wn - 2 * shoulder_w_near) * ((lane + 1) / NUM_LANES)
-                fx0 = sf - wf + shoulder_w_far + (2 * wf - 2 * shoulder_w_far) * (lane / NUM_LANES)
-                fx1 = sf - wf + shoulder_w_far + (2 * wf - 2 * shoulder_w_far) * ((lane + 1) / NUM_LANES)
-                pygame.draw.polygon(surf, patch_col, [(px0, yn), (px1, yn), (fx1, yf), (fx0, yf)])
+            # Very subtle asphalt texture only.  Never shade an entire
+            # segment, so there are no visible horizontal road bands.
+            if seg.index % 11 == 0 and scn > 0.16:
+                texture_col = _lerp_color((71, 74, 80), (125, 129, 133), haze_t)
+                for lane in range(NUM_LANES):
+                    lx0 = sn - wn + shoulder_w_near + (2 * wn - 2 * shoulder_w_near) * ((lane + 0.18) / NUM_LANES)
+                    lx1 = sf - wf + shoulder_w_far + (2 * wf - 2 * shoulder_w_far) * ((lane + 0.24) / NUM_LANES)
+                    pygame.draw.line(surf, texture_col, (lx0, yn), (lx1, yf), max(1, int(0.7 * scn)))
 
             pygame.draw.polygon(surf, median_col, [(sn + wn, yn), (sn + wn + median_w_near, yn), (sf + wf + median_w_far, yf), (sf + wf, yf)])
             pygame.draw.line(surf, (200, 200, 205), (sn + wn + median_w_near * 0.5, yn), (sf + wf + median_w_far * 0.5, yf), max(1, int(1.5 * scn)))
@@ -788,13 +867,6 @@ class Road:
             pygame.draw.polygon(surf, shoulder_col, [(opp_center_near + wn - shoulder_w_near, yn), (opp_center_near + wn, yn), (opp_center_far + wn, yf), (opp_center_far + wn - shoulder_w_far, yf)])
             opp_road_poly = [(opp_center_near - wn + shoulder_w_near, yn), (opp_center_near + wn - shoulder_w_near, yn), (opp_center_far + wn - shoulder_w_far, yf), (opp_center_far - wn + shoulder_w_near, yf)]
             pygame.draw.polygon(surf, road_col, opp_road_poly)
-
-            if seg.index % 7 == 0 and scn > 0.12:
-                crack_col = _lerp_color((65, 68, 72), (120, 125, 128), haze_t)
-                for lane in range(NUM_LANES):
-                    lx = sn - wn + shoulder_w_near + (2 * wn - 2 * shoulder_w_near) * ((lane + 0.5) / NUM_LANES)
-                    lx_far = sf - wf + shoulder_w_far + (2 * wf - 2 * shoulder_w_far) * ((lane + 0.5) / NUM_LANES)
-                    pygame.draw.line(surf, crack_col, (lx - 2, yn), (lx_far - 1, yf), max(1, int(1.5 * scn)))
 
             if seg.index % 2 == 0:
                 for lane in range(1, NUM_LANES):
@@ -813,17 +885,30 @@ class Road:
             pygame.draw.line(surf, CENTER_LINE_COLOR, (sn + wn - 2, yn), (sf + wf - 1, yf), center_w)
             pygame.draw.line(surf, CENTER_LINE_COLOR, (opp_center_near - wn + 2, yn), (opp_center_far - wf + 1, yf), center_w)
 
-            # ADD CONCRETE GUTTER ON OUTER EDGES
+            # Concrete gutter + thin sidewalk (subtle, does not cover the highway)
             gutter_col = _lerp_color((140, 145, 150), (180, 185, 190), haze_t)
+            walk_col = _lerp_color((175, 170, 160), (200, 195, 185), haze_t)
             gutter_w_near = max(1, int(4 * scn))
             gutter_w_far = max(1, int(2 * sc_far))
+            walk_w_near = max(2, int(7 * scn))
+            walk_w_far = max(1, int(3.5 * sc_far))
+            # Left side (player carriageway outer edge)
             pygame.draw.polygon(surf, gutter_col, [
                 (sn - wn - gutter_w_near, yn), (sn - wn, yn),
                 (sf - wf, yf), (sf - wf - gutter_w_far, yf)
             ])
+            pygame.draw.polygon(surf, walk_col, [
+                (sn - wn - gutter_w_near - walk_w_near, yn), (sn - wn - gutter_w_near, yn),
+                (sf - wf - gutter_w_far, yf), (sf - wf - gutter_w_far - walk_w_far, yf)
+            ])
+            # Right side (opposite carriageway outer edge)
             pygame.draw.polygon(surf, gutter_col, [
                 (opp_center_near + wn, yn), (opp_center_near + wn + gutter_w_near, yn),
                 (opp_center_far + wn + gutter_w_far, yf), (opp_center_far + wn, yf)
+            ])
+            pygame.draw.polygon(surf, walk_col, [
+                (opp_center_near + wn + gutter_w_near, yn), (opp_center_near + wn + gutter_w_near + walk_w_near, yn),
+                (opp_center_far + wn + gutter_w_far + walk_w_far, yf), (opp_center_far + wn + gutter_w_far, yf)
             ])
 
             if seg.index % 3 == 0 and scn > 0.12:
@@ -864,19 +949,210 @@ class Road:
                     rx = base_near + side * (wn + 8)
                     rx_far = base_far + side * (wf + 5)
                     pygame.draw.line(surf, GUARDRAIL_COLOR, (rx, yn - rail_h), (rx, yn), max(1, int(2.5 * scn)))
+                    
+            # =================================================================
+            # CONTINUOUS WOODEN FENCES — START TO END
+            # =================================================================
+            # Draw both roadside fences from this segment's near point to the
+            # next segment's near point. Because the endpoints are shared, the
+            # fence rails and columns physically join instead of appearing as
+            # separate little rows. On bridges the bridge railing remains visible
+            # instead of putting a wooden fence over it.
+            if not seg.is_bridge and scn > 0.035:
+                fence_clearance = 205
+                for fence_side in (-1, 1):
+                    fence_offset = self._safe_offset(fence_side, fence_clearance)
+                    fence_x_near = sn + (fence_offset / HALF_ROAD) * wn
+                    fence_x_far = sf + (fence_offset / HALF_ROAD) * wf
+                    self._draw_continuous_fence(
+                        surf,
+                        fence_x_near, yn, scn,
+                        fence_x_far, yf, sc_far,
+                        fence_side
+                    )
 
             # Draw static roadside sprites
             for spr in seg.sprites:
                 sx = sn + (spr['offset'] / HALF_ROAD) * wn
                 sy = yn
                 sc = scn
-                self._draw_sprite(surf, spr, sx, sy, sc, dn)
 
-            if seg.has_checkpoint and not seg.solved:
-                self._draw_traffic_light(surf, sn + wn * 1.12, yn, scn, seg.light_state)
+                # Continuous fences use both ends of this road segment so the
+                # fence rails connect exactly from one segment to the next.
+                if spr['type'] == 'continuous_fence':
+                    fence_x_far = sf + (spr['offset'] / HALF_ROAD) * wf
+                    self._draw_continuous_fence(
+                        surf, sx, sy, scn, fence_x_far, yf, sc_far, spr.get('side', -1)
+                    )
+                else:
+                    self._draw_sprite(surf, spr, sx, sy, sc, dn)
+
+            # Traffic light at every checkpoint. The zebra crossing itself is
+            # drawn separately as a wide, multi-stripe road marking below the
+            # segment loop so it has enough depth to look like a real crossing.
+            if seg.has_checkpoint:
+                # Traffic light sits just outside the right edge of the player road
+                # (same side as the sidewalk) so it is clearly linked to the crossing
+                light_x = sn + wn * 1.28
+                # Keep the signal small and readable – never oversized
+                self._draw_traffic_light(surf, light_x, yn, min(scn, 0.55) * 0.85, seg.light_state)
+
+        # Draw each checkpoint crossing after the road surface is complete,
+        # but before vehicles are drawn. This prevents the crossing from being
+        # squashed into a single segment-length line.
+        for cp in self.segments:
+            if not cp.has_checkpoint:
+                continue
+            if camera_z - 40 < cp.z < camera_z + RENDER_DISTANCE:
+                self._draw_zebra_crossing(surf, cp.z, camera_x, camera_y, camera_z,
+                                          horizon_y, bottom_y, vp_x, width_mult, scale_mult)
+
+    def _draw_outer_landscape(self, surf, seg, sn, sf, yn, yf, wn, wf,
+                              opp_center_near, opp_center_far, scn, sc_far):
+        """Add field/terrace texture to the huge areas outside both fences.
+
+        Road.render draws grass after CityBackground, so the road-side grass
+        used to hide the background landscape. This layer restores visual
+        depth by adding broad fields, terrace boundaries and small natural
+        marks strictly OUTSIDE the fence lines.
+        """
+        if scn <= 0.035:
+            return
+
+        fence_clearance = 205
+        left_offset = self._safe_offset(-1, fence_clearance)
+        right_offset = self._safe_offset(1, fence_clearance)
+
+        # Exact fence positions in screen space.
+        left_near = sn + (left_offset / HALF_ROAD) * wn
+        left_far = sf + (left_offset / HALF_ROAD) * wf
+
+        opp_center_world = HALF_ROAD + MEDIAN_WIDTH + HALF_ROAD
+        right_near = opp_center_near + ((right_offset - opp_center_world) / HALF_ROAD) * wn
+        right_far = opp_center_far + ((right_offset - opp_center_world) / HALF_ROAD) * wf
+
+        band_cols = [FIELD_DARK, FIELD_MID, FIELD_LIGHT, FIELD_SOFT]
+        variation = _hash01(seg.index * 97 + 31)
+
+        for side in (-1, 1):
+            if side < 0:
+                fence_n, fence_f = left_near, left_far
+                edge_n = edge_f = 0.0
+            else:
+                fence_n, fence_f = right_near, right_far
+                edge_n = edge_f = float(self.screen_w)
+
+            # If the fence is fully outside the visible screen, there is no
+            # useful outer strip to texture.
+            if side < 0 and fence_n <= 1 and fence_f <= 1:
+                continue
+            if side > 0 and fence_n >= self.screen_w - 1 and fence_f >= self.screen_w - 1:
+                continue
+
+            def mix(fence, edge, q):
+                return fence + (edge - fence) * q
+
+            # Broad, irregular field strips following perspective.
+            for band in range(3):
+                a = 0.07 + band * 0.29 + (variation - 0.5) * 0.035
+                b = a + 0.20 + (_hash01(seg.index * 13 + band * 41) - 0.5) * 0.04
+                a = _clamp(a, 0.02, 0.88)
+                b = _clamp(b, a + 0.09, 0.98)
+
+                far_shift = (_hash01(seg.index * 71 + band * 19) - 0.5) * 0.045
+                x0n = mix(fence_n, edge_n, a)
+                x1n = mix(fence_n, edge_n, b)
+                x0f = mix(fence_f, edge_f, _clamp(a + far_shift, 0.02, 0.98))
+                x1f = mix(fence_f, edge_f, _clamp(b + far_shift, 0.03, 0.99))
+
+                haze_t = _clamp(((scn + sc_far) * 0.5) * 0.40, 0.0, 0.40)
+                col = _lerp_color(
+                    band_cols[(seg.index + band + (1 if side > 0 else 0)) % len(band_cols)],
+                    (175, 192, 178),
+                    haze_t
+                )
+                pygame.draw.polygon(surf, col, [
+                    (int(x0n), int(yn)), (int(x1n), int(yn)),
+                    (int(x1f), int(yf)), (int(x0f), int(yf))
+                ])
+
+                # Thin terrace/field boundary.
+                if band < 2 and scn > 0.10:
+                    line_col = _lerp_color(FIELD_LINE, (155, 174, 160), haze_t)
+                    pygame.draw.line(
+                        surf, line_col,
+                        (int(x1n), int(yn + 1)),
+                        (int(x1f), int(yf + 1)),
+                        max(1, int(1.1 * scn))
+                    )
+
+            # -----------------------------------------------------------------
+            # TREES DEEP INSIDE THE OPEN FIELDS
+            # -----------------------------------------------------------------
+            # The roadside trees are not enough: the large areas between the
+            # fence and the screen edges still need vegetation.  Draw a second
+            # set of trees directly in field space, rather than positioning them
+            # as roadside sprites.  This keeps them visible across the whole
+            # empty plain while preserving the road/fence layout.
+            if scn > 0.055 and seg.index % 5 == 0:
+                # Only one tree at a time, every few depth segments. This creates
+                # intentional negative space and prevents the fence-side area
+                # from becoming visually noisy.
+                tree_count = 1
+                for ti in range(tree_count):
+                    # Start well inside the field, not beside the fence.
+                    tq = 0.38 + _hash01(seg.index * 173 + ti * 47 + (1 if side > 0 else 0) * 997) * 0.50
+
+                    tq_far = _clamp(tq + (_hash01(seg.index * 61 + ti * 31) - 0.5) * 0.025, 0.08, 0.96)
+                    tx = mix(fence_n, edge_n, tq)
+                    tx_far = mix(fence_f, edge_f, tq_far)
+
+                    # IMPORTANT: anchor the tree to this actual world-depth
+                    # segment.  The old code moved the tree base between the
+                    # near and far screen points, which made the trees look like
+                    # they were floating/running alongside the player's car.
+                    # Keeping the base on the segment gives every tree a stable
+                    # depth and natural perspective as the camera advances.
+                    base_y = yn
+                    depth_scale = 0.28 + (1.0 - tq) * 0.30
+                    tree_scale = max(0.14, scn * depth_scale * (0.78 + _hash01(seg.index * 29 + ti * 13) * 0.34))
+
+                    # Small perspective offset across the field, without
+                    # changing the tree's depth.
+                    tx = tx * 0.88 + tx_far * 0.12
+                    ttype = ['broadleaf', 'broadleaf', 'blue_pine', 'pine'][
+                        int(_hash01(seg.index * 83 + ti * 7 + (1 if side > 0 else 0)) * 4)
+                    ]
+                    if ttype == 'broadleaf':
+                        self._draw_broadleaf(surf, int(tx), int(base_y), tree_scale)
+                    elif ttype == 'blue_pine':
+                        self._draw_blue_pine(surf, int(tx), int(base_y), tree_scale)
+                    else:
+                        self._draw_pine(surf, int(tx), int(base_y), tree_scale)
+
+            # Tiny grass/flower marks in the outside field.
+            if seg.index % 2 == 0 and scn > 0.07:
+                for mark in range(3):
+                    q = 0.12 + _hash01(seg.index * 37 + mark * 23) * 0.74
+                    q2 = _clamp(
+                        q + (_hash01(seg.index * 17 + mark * 11) - 0.5) * 0.05,
+                        0.04, 0.96
+                    )
+                    px = mix(fence_n, edge_n, q)
+                    pxf = mix(fence_f, edge_f, q2)
+                    py = yn + (yf - yn) * 0.46
+                    pyf = yf
+                    col = (55, 118, 58) if mark != 1 else (188, 158, 70)
+                    pygame.draw.line(
+                        surf, col,
+                        (int(px), int(py)), (int(pxf), int(pyf)),
+                        max(1, int(0.9 * scn))
+                    )
 
     def _draw_sprite(self, surf, spr, sx, sy, scale, depth):
-        if depth > 0.88: return # Increased culling depth for distant mountains/trees
+        # The old 0.88 cutoff removed many foreground roadside trees/flowers,
+        # which made the scenery look unnaturally empty.
+        if depth > 0.97: return
         t = spr['type']
         s = scale
         if t == 'pine': self._draw_pine(surf, sx, sy, s * spr['scale'])
@@ -885,6 +1161,7 @@ class Road:
         elif t == 'broadleaf': self._draw_broadleaf(surf, sx, sy, s * spr['scale'])
         elif t == 'bush': self._draw_bush(surf, sx, sy, s * spr['scale'])
         elif t == 'rock': self._draw_rock(surf, sx, sy, s * spr['scale'])
+        elif t == 'flowers': self._draw_flowers(surf, sx, sy, s * spr['scale'])
         elif t == 'sign_curve': self._draw_sign_curve(surf, sx, sy, s, spr['curve_dir'])
         elif t == 'sign_speed': self._draw_sign_speed(surf, sx, sy, s, spr['speed'])
         elif t == 'sign_exit': self._draw_sign_exit(surf, sx, sy, s)
@@ -906,68 +1183,212 @@ class Road:
         elif t == 'prayer_flags': self._draw_prayer_flags(surf, sx, sy, s * spr['scale'])
         elif t == 'stone_wall': self._draw_stone_wall(surf, sx, sy, s * spr['scale'])
         elif t == 'wooden_fence': self._draw_wooden_fence(surf, sx, sy, s * spr['scale'])
+        elif t == 'continuous_fence': self._draw_wooden_fence(surf, sx, sy, s * spr['scale'])
         elif t == 'warehouse': self._draw_warehouse(surf, sx, sy, s * spr['scale'])
         elif t == 'gas_station': self._draw_gas_station(surf, sx, sy, s * spr['scale'])
         elif t == 'shop': self._draw_shop(surf, sx, sy, s * spr['scale'])
         elif t == 'bridge_railing': self._draw_bridge_railing(surf, sx, sy, s)
 
     def _draw_pine(self, surf, sx, sy, scale):
-        trunk_h = max(2, int(7 * scale))
-        pygame.draw.rect(surf, (95, 65, 42), (sx - max(1, int(2*scale)), sy - trunk_h, max(2, int(5*scale)), trunk_h))
-        h = max(7, int(38 * scale)); w = max(5, int(22 * scale)); top_y = sy - trunk_h - h
-        for i, frac in enumerate((1.0, 0.7, 0.4)):
-            tier_w = w * frac; tier_y = top_y + h * (1 - frac) * 0.85
-            col = (48, 125, 62) if i % 2 == 0 else (62, 145, 75)
-            pygame.draw.polygon(surf, col, [(sx, tier_y), (sx - tier_w/2, tier_y + h*0.4), (sx + tier_w/2, tier_y + h*0.4)])
+        """Natural-looking Himalayan pine with an irregular layered silhouette.
+        Uses overlapping branch clusters instead of obvious triangle shapes.
+        """
+        scale = max(0.18, scale)
+        trunk_h = max(5, int(20 * scale))
+        trunk_w = max(2, int(5 * scale))
+        trunk_x = int(sx - trunk_w * 0.5)
+        pygame.draw.rect(surf, (82, 58, 38), (trunk_x, int(sy - trunk_h), trunk_w, trunk_h))
+        pygame.draw.line(surf, (125, 86, 48), (int(sx), int(sy - trunk_h)),
+                         (int(sx), int(sy - trunk_h * 0.25)), max(1, int(scale)))
+
+        h = max(20, int(58 * scale))
+        w = max(12, int(30 * scale))
+        top = sy - trunk_h - h
+
+        # Irregular branch masses. The offset clusters break up the old
+        # repeated-cone/triangle appearance.
+        layers = [
+            (0.12, 0.30, 0.42, (31, 86, 50)),
+            (0.27, 0.48, 0.48, (38, 101, 57)),
+            (0.45, 0.68, 0.52, (43, 112, 62)),
+            (0.64, 0.84, 0.47, (49, 122, 67)),
+            (0.80, 0.98, 0.34, (55, 128, 70)),
+        ]
+        for j, (a, b, width_frac, col) in enumerate(layers):
+            cy = top + h * ((a + b) * 0.5)
+            rw = w * width_frac
+            rh = max(5, h * (b - a) * 0.55)
+            cx = sx + ((-1) ** j) * w * 0.08
+            pygame.draw.ellipse(surf, col,
+                                (int(cx - rw), int(cy - rh), int(2 * rw), int(2 * rh)))
+
+        # Small darker branch tips and a few lighter needles.
+        for dx, dy, rr in [(-0.62, 0.54, 0.20), (0.60, 0.63, 0.18),
+                           (-0.42, 0.77, 0.17), (0.43, 0.80, 0.16)]:
+            pygame.draw.ellipse(
+                surf, (28, 76, 45),
+                (int(sx + w * dx - w * rr), int(top + h * dy - h * rr * 0.45),
+                 int(2 * w * rr), int(max(3, h * rr)))
+            )
+        for dx, dy in [(-0.25, 0.34), (0.18, 0.47), (-0.38, 0.66), (0.31, 0.70)]:
+            pygame.draw.circle(surf, (86, 145, 78),
+                               (int(sx + w * dx), int(top + h * dy)),
+                               max(1, int(2.2 * scale)))
 
     def _draw_blue_pine(self, surf, sx, sy, scale):
-        trunk_h = max(10, int(60 * scale))
-        trunk_w = max(3, int(8 * scale))
-        pygame.draw.rect(surf, (70, 50, 35), (sx - trunk_w//2, sy - trunk_h, trunk_w, trunk_h))
-        
-        h = max(40, int(120 * scale))
-        w = max(20, int(60 * scale))
-        top_y = sy - trunk_h - h
-        
-        for i in range(5):
-            t = i / 4.0
-            layer_w = w * (1.0 - t * 0.6)
-            layer_y = top_y + h * t
-            layer_h = h * 0.35
-            col = (35, 75, 55) if i % 2 == 0 else (45, 90, 65)
-            pygame.draw.polygon(surf, col, [
-                (sx, layer_y), 
-                (sx - layer_w, layer_y + layer_h), 
-                (sx + layer_w, layer_y + layer_h)
-            ])
+        """Fuller blue-green Himalayan pine with soft, uneven foliage masses."""
+        scale = max(0.18, scale)
+        trunk_h = max(8, int(42 * scale))
+        trunk_w = max(2, int(5 * scale))
+        pygame.draw.rect(surf, (74, 54, 36),
+                         (int(sx - trunk_w * 0.5), int(sy - trunk_h), trunk_w, trunk_h))
+
+        h = max(30, int(86 * scale))
+        w = max(16, int(43 * scale))
+        top = sy - trunk_h - h
+
+        # Broad, overlapping foliage sections create a more natural pine
+        # silhouette while keeping the same stylised game-art language.
+        clusters = [
+            (0.18, 0.28, 0.25, 0.38, (31, 78, 51)),
+            (-0.22, 0.36, 0.38, 0.46, (38, 91, 58)),
+            (0.24, 0.48, 0.44, 0.50, (43, 101, 63)),
+            (-0.18, 0.61, 0.53, 0.48, (39, 94, 59)),
+            (0.10, 0.74, 0.60, 0.43, (49, 108, 65)),
+            (-0.03, 0.88, 0.54, 0.30, (55, 116, 69)),
+        ]
+        for ox, oy, rwf, rhf, col in clusters:
+            cx = sx + w * ox
+            cy = top + h * oy
+            rw = w * rwf
+            rh = max(5, h * rhf * 0.35)
+            pygame.draw.ellipse(surf, col,
+                                (int(cx - rw), int(cy - rh), int(2 * rw), int(2 * rh)))
+
+        # Needle highlights and darker underside details.
+        for dx, dy, rr in [(-0.45, 0.42, 0.16), (0.42, 0.55, 0.18),
+                           (-0.32, 0.72, 0.14), (0.38, 0.78, 0.13)]:
+            pygame.draw.circle(surf, (72, 133, 76),
+                               (int(sx + w * dx), int(top + h * dy)),
+                               max(1, int(2.5 * scale)))
+        pygame.draw.ellipse(surf, (27, 70, 46),
+                            (int(sx - w * 0.62), int(sy - h * 0.28),
+                             int(w * 1.24), max(3, int(h * 0.10))))
 
     def _draw_broadleaf(self, surf, sx, sy, scale):
-        trunk_h = max(8, int(35 * scale))
+        """Natural broadleaf tree: irregular canopy, visible branches and highlights."""
+        scale = max(0.18, scale)
+        trunk_h = max(7, int(31 * scale))
         trunk_w = max(2, int(6 * scale))
-        pygame.draw.rect(surf, (85, 60, 40), (sx - trunk_w//2, sy - trunk_h, trunk_w, trunk_h))
-        
-        r = max(15, int(45 * scale))
-        cy_base = sy - trunk_h - r * 0.6
-        pygame.draw.circle(surf, (50, 105, 55), (int(sx - r*0.4), int(cy_base)), int(r * 0.8))
-        pygame.draw.circle(surf, (60, 120, 65), (int(sx + r*0.4), int(cy_base)), int(r * 0.7))
-        pygame.draw.circle(surf, (70, 135, 75), (int(sx), int(cy_base - r*0.4)), int(r * 0.9))
+        pygame.draw.polygon(
+            surf, (88, 61, 39),
+            [(int(sx - trunk_w * 0.55), int(sy)),
+             (int(sx - trunk_w * 0.35), int(sy - trunk_h * 0.55)),
+             (int(sx - trunk_w * 0.12), int(sy - trunk_h)),
+             (int(sx + trunk_w * 0.35), int(sy - trunk_h)),
+             (int(sx + trunk_w * 0.55), int(sy))]
+        )
+
+        # Branches peek through the foliage.
+        branch_w = max(1, int(2.0 * scale))
+        pygame.draw.line(surf, (72, 52, 36), (int(sx), int(sy - trunk_h * 0.65)),
+                         (int(sx - 20 * scale), int(sy - trunk_h - 14 * scale)), branch_w)
+        pygame.draw.line(surf, (72, 52, 36), (int(sx), int(sy - trunk_h * 0.72)),
+                         (int(sx + 18 * scale), int(sy - trunk_h - 10 * scale)), branch_w)
+
+        r = max(13, int(39 * scale))
+        cy = sy - trunk_h - r * 0.55
+        # Uneven canopy outline made from offset ellipses plus a central mass.
+        blobs = [
+            (-0.62, 0.10, 0.58, (42, 104, 53)),
+            (-0.34, -0.25, 0.68, (54, 122, 61)),
+            (0.00, -0.34, 0.76, (63, 137, 69)),
+            (0.38, -0.16, 0.66, (52, 121, 60)),
+            (0.65, 0.13, 0.52, (42, 105, 52)),
+            (-0.05, 0.20, 0.72, (48, 115, 56)),
+        ]
+        for ox, oy, rr, col in blobs:
+            cx_i = int(sx + r * ox)
+            cy_i = int(cy + r * oy)
+            rx = int(r * rr)
+            ry = int(r * rr * 0.78)
+            pygame.draw.ellipse(surf, col, (cx_i - rx, cy_i - ry, rx * 2, ry * 2))
+
+        # Leaf clusters and sunlit edges.
+        for ox, oy, rr in [(-0.46, -0.18, 0.18), (-0.15, -0.46, 0.16),
+                           (0.22, -0.30, 0.18), (0.48, 0.02, 0.14),
+                           (-0.12, 0.12, 0.15), (0.30, 0.20, 0.12)]:
+            pygame.draw.ellipse(
+                surf, (82, 154, 78),
+                (int(sx + r * ox - r * rr), int(cy + r * oy - r * rr * 0.7),
+                 int(2 * r * rr), int(2 * r * rr * 0.7))
+            )
+        for ox, oy in [(-0.34, -0.24), (-0.05, -0.52), (0.27, -0.35), (0.46, -0.05)]:
+            pygame.draw.circle(surf, (116, 175, 91),
+                               (int(sx + r * ox), int(cy + r * oy)),
+                               max(1, int(2.2 * scale)))
 
     def _draw_tree(self, surf, sx, sy, scale):
-        trunk_h = max(2, int(16 * scale)); trunk_w = max(1, int(5 * scale))
-        pygame.draw.rect(surf, (105, 72, 45), (sx - trunk_w//2, sy - trunk_h, trunk_w, trunk_h))
-        r = max(3, int(18 * scale))
-        pygame.draw.circle(surf, (58, 145, 68), (int(sx), int(sy - trunk_h - r*0.55)), r)
-        pygame.draw.circle(surf, (72, 162, 78), (int(sx - r*0.3), int(sy - trunk_h - r*0.85)), int(r*0.65))
+        """Smaller mixed deciduous tree with an irregular leafy crown."""
+        scale = max(0.18, scale)
+        trunk_h = max(5, int(18 * scale))
+        trunk_w = max(2, int(4 * scale))
+        pygame.draw.polygon(
+            surf, (92, 63, 40),
+            [(int(sx - trunk_w), int(sy)), (int(sx - trunk_w * 0.35), int(sy - trunk_h)),
+             (int(sx + trunk_w * 0.35), int(sy - trunk_h)), (int(sx + trunk_w), int(sy))]
+        )
+        pygame.draw.line(surf, (68, 49, 34), (int(sx), int(sy - trunk_h * 0.75)),
+                         (int(sx - 11 * scale), int(sy - trunk_h - 10 * scale)), max(1, int(scale)))
+        pygame.draw.line(surf, (68, 49, 34), (int(sx), int(sy - trunk_h * 0.72)),
+                         (int(sx + 10 * scale), int(sy - trunk_h - 8 * scale)), max(1, int(scale)))
+
+        r = max(6, int(21 * scale))
+        cy = sy - trunk_h - r * 0.45
+        blobs = [
+            (-0.55, 0.12, 0.58, (46, 111, 55)),
+            (-0.25, -0.18, 0.66, (58, 132, 64)),
+            (0.08, -0.28, 0.72, (68, 145, 70)),
+            (0.38, -0.08, 0.60, (57, 128, 62)),
+            (0.58, 0.16, 0.46, (45, 108, 53)),
+            (-0.05, 0.18, 0.62, (51, 120, 58)),
+        ]
+        for ox, oy, rr, col in blobs:
+            cx_i = int(sx + r * ox)
+            cy_i = int(cy + r * oy)
+            rx = int(r * rr)
+            ry = max(3, int(r * rr * 0.72))
+            pygame.draw.ellipse(surf, col, (cx_i - rx, cy_i - ry, rx * 2, ry * 2))
+        for ox, oy in [(-0.35, -0.20), (-0.05, -0.42), (0.25, -0.25), (0.40, 0.03)]:
+            pygame.draw.circle(surf, (103, 169, 83),
+                               (int(sx + r * ox), int(cy + r * oy)),
+                               max(1, int(1.8 * scale)))
 
     def _draw_bush(self, surf, sx, sy, scale):
-        r = max(2, int(11 * scale))
-        pygame.draw.circle(surf, (55, 132, 62), (int(sx), int(sy - r*0.6)), r)
-        pygame.draw.circle(surf, (68, 150, 74), (int(sx - r*0.4), int(sy - r*0.9)), int(r*0.7))
-        pygame.draw.circle(surf, (85, 168, 90), (int(sx + r*0.35), int(sy - r*0.8)), int(r*0.6))
+        """Fuller multi-clump bush."""
+        r = max(3, int(13 * scale))
+        pygame.draw.circle(surf, (50, 120, 58), (int(sx), int(sy - r * 0.5)), r)
+        pygame.draw.circle(surf, (62, 140, 68), (int(sx - r * 0.45), int(sy - r * 0.75)), int(r * 0.7))
+        pygame.draw.circle(surf, (75, 155, 80), (int(sx + r * 0.4), int(sy - r * 0.7)), int(r * 0.65))
+        pygame.draw.circle(surf, (58, 130, 62), (int(sx - r * 0.15), int(sy - r * 1.05)), int(r * 0.55))
+        pygame.draw.circle(surf, (80, 160, 85), (int(sx + r * 0.2), int(sy - r * 0.95)), int(r * 0.5))
 
     def _draw_rock(self, surf, sx, sy, scale):
         w = max(3, int(10 * scale)); h = max(2, int(6 * scale))
         pygame.draw.polygon(surf, (150, 150, 155), [(sx - w, sy), (sx - w*0.3, sy - h), (sx + w*0.5, sy - h*0.8), (sx + w, sy)])
+
+    def _draw_flowers(self, surf, sx, sy, scale):
+        """Tiny wildflower patches – clean 2D, not photorealistic."""
+        cols = [(220, 80, 90), (240, 200, 60), (255, 255, 255), (180, 100, 200), (255, 140, 80)]
+        n = 3 + int(scale * 2)
+        for i in range(n):
+            fx = sx + (_hash01(int(sx * 7 + i * 13)) - 0.5) * 18 * scale
+            fy = sy - (_hash01(int(sy * 5 + i * 9)) * 8 * scale)
+            r = max(1, int(2.5 * scale))
+            col = cols[i % len(cols)]
+            pygame.draw.circle(surf, col, (int(fx), int(fy)), r)
+            # tiny stem
+            pygame.draw.line(surf, (50, 120, 55), (int(fx), int(fy + r)), (int(fx), int(fy + r + 3 * scale)), 1)
 
     def _draw_sign_curve(self, surf, sx, sy, scale, direction):
         w = max(5, int(18 * scale)); h = max(6, int(22 * scale))
@@ -1030,46 +1451,61 @@ class Road:
         pygame.draw.line(surf, (170, 160, 140), (sx - w, sy), (sx - w - max(6, int(16 * scale)), sy), max(1, int(2 * scale)))
 
     def _draw_bhutan_house(self, surf, sx, sy, scale, variant=0, side=-1):
-        w = max(40, int(90 * scale))
-        h = max(30, int(70 * scale))
-        
-        walls = [(245, 240, 230), (235, 230, 220), (250, 245, 235)][variant % 3]
+        """Traditional Bhutanese-style house: white walls, dark timber bands, sloping roof."""
+        w = max(36, int(78 * scale))
+        h = max(28, int(62 * scale))
+
+        # Soft white / cream walls
+        walls = [(248, 244, 232), (240, 235, 222), (252, 248, 238)][variant % 3]
         body = pygame.Rect(sx - w, sy - h, w * 2, h)
         pygame.draw.rect(surf, walls, body)
-        
-        trim_col = (120, 35, 25) if variant % 2 == 0 else (140, 90, 40)
-        pygame.draw.rect(surf, trim_col, (sx - w, sy - h, w * 2, max(2, int(5 * scale))))
-        pygame.draw.rect(surf, trim_col, (sx - w, sy - max(2, int(4 * scale)), w * 2, max(2, int(4 * scale))))
-        
-        roof_col = (70, 45, 30)
-        roof_h = max(15, int(30 * scale))
+
+        # Dark timber bands (top, middle, bottom) – classic Bhutanese look
+        trim = (110, 40, 28) if variant % 2 == 0 else (130, 75, 35)
+        band = max(2, int(4 * scale))
+        pygame.draw.rect(surf, trim, (sx - w, sy - h, w * 2, band))                    # top
+        pygame.draw.rect(surf, trim, (sx - w, sy - h // 2 - band // 2, w * 2, band))  # middle
+        pygame.draw.rect(surf, trim, (sx - w, sy - band, w * 2, band))                 # bottom
+        # Side posts
+        pygame.draw.rect(surf, trim, (sx - w, sy - h, band, h))
+        pygame.draw.rect(surf, trim, (sx + w - band, sy - h, band, h))
+
+        # Sloping roof with overhang
+        roof_col = (85, 50, 30)
+        roof_h = max(14, int(26 * scale))
         pygame.draw.polygon(surf, roof_col, [
-            (sx - w - 5, sy - h), 
-            (sx, sy - h - roof_h), 
-            (sx + w + 5, sy - h)
+            (sx - w - 8 * scale, sy - h),
+            (sx, sy - h - roof_h),
+            (sx + w + 8 * scale, sy - h)
         ])
-        pygame.draw.polygon(surf, trim_col, [
-            (sx - w - 5, sy - h), 
-            (sx, sy - h - roof_h), 
-            (sx + w + 5, sy - h)
-        ], width=max(1, int(2 * scale)))
-        
-        win_w = max(6, int(16 * scale))
-        win_h = max(8, int(22 * scale))
-        num_win = 3 if scale > 0.6 else 2
+        # Roof edge highlight
+        pygame.draw.lines(surf, (120, 70, 40), False, [
+            (sx - w - 8 * scale, sy - h),
+            (sx, sy - h - roof_h),
+            (sx + w + 8 * scale, sy - h)
+        ], max(1, int(2 * scale)))
+
+        # Windows with timber frames
+        win_w = max(5, int(14 * scale))
+        win_h = max(7, int(18 * scale))
+        num_win = 3 if scale > 0.55 else 2
         spacing = (w * 2) / (num_win + 1)
-        
         for i in range(num_win):
             wx = sx - w + spacing * (i + 1) - win_w // 2
-            wy = sy - h + max(8, int(15 * scale))
-            pygame.draw.rect(surf, (60, 35, 20), (wx - 2, wy - 2, win_w + 4, win_h + 4))
-            pygame.draw.rect(surf, (80, 110, 140), (wx, wy, win_w, win_h))
-            pygame.draw.line(surf, (60, 35, 20), (wx + win_w//2, wy), (wx + win_w//2, wy + win_h), 1)
-            pygame.draw.line(surf, (60, 35, 20), (wx, wy + win_h//2), (wx + win_w, wy + win_h//2), 1)
-            
-        dw = max(8, int(20 * scale))
-        dh = max(12, int(35 * scale))
-        pygame.draw.rect(surf, (90, 50, 30), (sx - dw//2, sy - dh, dw, dh))
+            wy = sy - h + max(7, int(12 * scale))
+            # Frame
+            pygame.draw.rect(surf, trim, (wx - 2, wy - 2, win_w + 4, win_h + 4))
+            # Glass
+            pygame.draw.rect(surf, (95, 130, 160), (wx, wy, win_w, win_h))
+            # Cross
+            pygame.draw.line(surf, trim, (wx + win_w // 2, wy), (wx + win_w // 2, wy + win_h), 1)
+            pygame.draw.line(surf, trim, (wx, wy + win_h // 2), (wx + win_w, wy + win_h // 2), 1)
+
+        # Wooden door
+        dw = max(7, int(16 * scale))
+        dh = max(11, int(28 * scale))
+        pygame.draw.rect(surf, (95, 55, 30), (sx - dw // 2, sy - dh, dw, dh))
+        pygame.draw.rect(surf, trim, (sx - dw // 2, sy - dh, dw, dh), max(1, int(1.5 * scale)))
 
     def _draw_tea_stall(self, surf, sx, sy, scale, variant=0, side=-1):
         w = max(25, int(60 * scale))
@@ -1290,15 +1726,73 @@ class Road:
         pygame.draw.line(surf, (90, 140, 70), (sx - w, sy - h), (sx + w, sy - h), max(1, int(2*scale)))
 
     def _draw_wooden_fence(self, surf, sx, sy, scale):
-        w = max(40, int(100 * scale))
-        h = max(12, int(30 * scale))
-        pygame.draw.line(surf, (110, 80, 50), (sx - w, sy - h * 0.7), (sx + w, sy - h * 0.7), max(1, int(3*scale)))
-        pygame.draw.line(surf, (110, 80, 50), (sx - w, sy - h * 0.3), (sx + w, sy - h * 0.3), max(1, int(3*scale)))
-        num_posts = 6
-        spacing = (w * 2) / num_posts
-        for i in range(num_posts + 1):
-            px = sx - w + i * spacing
-            pygame.draw.line(surf, (90, 65, 40), (px, sy), (px, sy - h), max(1, int(3*scale)))
+        # Standalone fence fallback. The main roadside fence uses
+        # _draw_continuous_fence so neighbouring segments are joined.
+        w = max(55, int(125 * scale))
+        h = max(14, int(38 * scale))
+        rail_w = max(2, int(3.5 * scale))
+        post_w = max(2, int(3.5 * scale))
+
+        rail_col = (108, 76, 45)
+        post_col = (82, 57, 34)
+        highlight = (145, 101, 58)
+
+        for frac in (0.18, 0.48, 0.78):
+            y = sy - h * frac
+            pygame.draw.line(surf, rail_col, (sx - w, y), (sx + w, y), rail_w)
+            pygame.draw.line(surf, highlight, (sx - w, y - max(1, int(scale))), (sx + w, y - max(1, int(scale))), 1)
+
+        # Closely spaced vertical columns.
+        num_posts = 11
+        for i in range(num_posts):
+            px = sx - w + (2 * w) * i / (num_posts - 1)
+            pw = post_w + (1 if i in (0, num_posts - 1) else 0)
+            pygame.draw.line(surf, post_col, (px, sy), (px, sy - h), pw)
+            if i in (0, num_posts - 1):
+                pygame.draw.line(surf, highlight, (px - max(1, scale), sy - h), (px - max(1, scale), sy), 1)
+
+    def _draw_continuous_fence(self, surf, x_near, y_near, scale_near, x_far, y_far, scale_far, side):
+        # Draw a fence section from this segment's near point to its far point.
+        # The far point is exactly the next segment's near point, so adjacent
+        # sections join into one continuous fence.
+        if scale_near <= 0.015 or scale_far <= 0.015:
+            return
+
+        h_near = max(10.0, 40.0 * scale_near)
+        h_far = max(7.0, 40.0 * scale_far)
+        rail_w = max(1, int(3.2 * max(scale_near, 0.22)))
+        post_w = max(1, int(3.8 * max(scale_near, 0.22)))
+
+        rail_col = (105, 73, 43)
+        post_col = (78, 53, 31)
+        highlight = (145, 101, 58)
+
+        # Three rails following the road's perspective.
+        for frac in (0.20, 0.50, 0.80):
+            ynr = y_near - h_near * frac
+            yfr = y_far - h_far * frac
+            pygame.draw.line(surf, rail_col, (int(x_near), int(ynr)), (int(x_far), int(yfr)), rail_w)
+            pygame.draw.line(
+                surf, highlight,
+                (int(x_near), int(ynr - max(1, scale_near))),
+                (int(x_far), int(yfr - max(1, scale_far))),
+                1
+            )
+
+        # Vertical columns: strong posts at both ends plus a middle post.
+        for t, strong in ((0.0, True), (0.5, False), (1.0, True)):
+            px = x_near + (x_far - x_near) * t
+            py = y_near + (y_far - y_near) * t
+            hh = h_near + (h_far - h_near) * t
+            pw = post_w + (1 if strong else 0)
+            pygame.draw.line(surf, post_col, (int(px), int(py)), (int(px), int(py - hh)), pw)
+            if strong:
+                pygame.draw.line(
+                    surf, highlight,
+                    (int(px - max(1, scale_near * 0.7)), int(py - hh)),
+                    (int(px - max(1, scale_near * 0.7)), int(py)),
+                    1
+                )
 
     def _draw_warehouse(self, surf, sx, sy, scale):
         w = max(30, int(90 * scale)); h = max(20, int(60 * scale))
@@ -1331,15 +1825,136 @@ class Road:
         pygame.draw.line(surf, (160, 160, 168), (sx, sy - h), (sx, sy), max(1, int(3 * scale)))
         pygame.draw.line(surf, (140, 140, 148), (sx - 4 * scale, sy - h), (sx + 4 * scale, sy - h), max(1, int(2 * scale)))
 
+    def _draw_zebra_crossing(self, surf, checkpoint_z, camera_x, camera_y, camera_z,
+                             horizon_y, bottom_y, vp_x, width_mult, scale_mult):
+        """Draw a bold zebra crossing with VERTICAL stripes.
+
+        The white stripes run in the same direction as traffic and are placed
+        side-by-side across the road. In the player's view they therefore read
+        as clear vertical/perspective bars (||||||), rather than a single long
+        horizontal line. Each bar is projected at both ends of the crossing so
+        it follows curves and perspective naturally.
+        """
+        if checkpoint_z <= camera_z + 2 or checkpoint_z > camera_z + RENDER_DISTANCE:
+            return
+
+        # Depth of the crossing along the direction of travel.
+        cross_start = checkpoint_z - 42.0
+        cross_end = checkpoint_z + 42.0
+
+        # Eight substantial bars with clear gaps.  They are spread ACROSS each
+        # carriageway, while each individual bar runs forward/backward.
+        stripe_count = 8
+        stripe_gap = 0.055
+        stripe_width = (1.0 - stripe_gap * (stripe_count - 1)) / stripe_count
+
+        white = (250, 250, 246)
+        edge = (222, 223, 219)
+        shadow = (95, 98, 102)
+
+        def project_point(z, lateral, carriageway):
+            # lateral is -1..1 across a carriageway.
+            road_x_abs = self.get_road_x(z)
+            p = project_world(road_x_abs - self.get_road_x(camera_z),
+                              self.get_road_y(z), z, camera_x, camera_y, camera_z,
+                              horizon_y, bottom_y, vp_x, self.bottom_half,
+                              width_mult, scale_mult)
+            if p is None:
+                return None
+            cx, cy, sc, depth = p
+            half_w = self.bottom_half * width_mult * sc
+            median_w = max(2.0, 5.0 * sc)
+
+            if carriageway == 'player':
+                center_x = cx
+            else:
+                # Opposite carriageway sits beyond the median.
+                center_x = cx + half_w + median_w + half_w
+
+            return center_x + lateral * half_w, cy, sc
+
+        # Slightly overlap the road edges so no dark sliver appears beside the
+        # outermost stripe.  The stripes remain comfortably inside the asphalt.
+        road_min = -0.91
+        road_max = 0.91
+
+        for carriageway in ('player', 'opposite'):
+            for i in range(stripe_count):
+                u0 = i / stripe_count
+                u1 = (i + 1) / stripe_count
+                l0 = road_min + (road_max - road_min) * (u0 + stripe_gap * 0.5)
+                l1 = road_min + (road_max - road_min) * (u1 - stripe_gap * 0.5)
+
+                near_left = project_point(cross_start, l0, carriageway)
+                near_right = project_point(cross_start, l1, carriageway)
+                far_right = project_point(cross_end, l1, carriageway)
+                far_left = project_point(cross_end, l0, carriageway)
+
+                if None in (near_left, near_right, far_right, far_left):
+                    continue
+
+                x0, y0, s0 = near_left
+                x1, y1, _ = near_right
+                x2, y2, s2 = far_right
+                x3, y3, _ = far_left
+
+                # Small offset underneath each bar makes the white stripes pop
+                # against dark asphalt without turning them into one solid line.
+                shadow_off = max(1, int(2 * s0))
+                pygame.draw.polygon(surf, shadow, [
+                    (int(x0), int(y0 + shadow_off)),
+                    (int(x1), int(y1 + shadow_off)),
+                    (int(x2), int(y2 + max(1, int(2 * s2)))),
+                    (int(x3), int(y3 + max(1, int(2 * s2))))
+                ])
+
+                pygame.draw.polygon(surf, edge, [
+                    (int(x0), int(y0)), (int(x1), int(y1)),
+                    (int(x2), int(y2)), (int(x3), int(y3))
+                ])
+                pygame.draw.polygon(surf, white, [
+                    (int(x0), int(y0 - max(1, int(s0)))),
+                    (int(x1), int(y1 - max(1, int(s0)))),
+                    (int(x2), int(y2 - max(1, int(s2)))),
+                    (int(x3), int(y3 - max(1, int(s2))))
+                ])
+
     def _draw_traffic_light(self, surf, sx, sy, scale, state):
-        pole_h = max(12, int(70 * scale))
-        pygame.draw.line(surf, (70, 74, 80), (sx, sy), (sx, sy - pole_h), max(1, int(3.5 * scale)))
-        box_w = max(6, int(18 * scale)); box_h = max(7, int(30 * scale))
-        box = pygame.Rect(sx - box_w / 2, sy - pole_h - box_h + 4, box_w, box_h)
-        pygame.draw.rect(surf, (40, 43, 48), box, border_radius=max(2, int(4 * scale)))
-        r_rad = max(2, int(box_w * 0.28))
-        pygame.draw.circle(surf, (250, 60, 50) if state == "red" else (90, 40, 40), (int(sx), int(box.y + box_h * 0.3)), r_rad)
-        pygame.draw.circle(surf, (60, 220, 90) if state == "green" else (45, 85, 55), (int(sx), int(box.y + box_h * 0.72)), r_rad)
+        """Compact cartoon 3-light traffic signal – normal road size, never oversized."""
+        s = max(0.25, min(scale, 0.7))
+
+        # --- Pole ---
+        pole_h = max(16, int(55 * s))
+        pole_w = max(2, int(3 * s))
+        pygame.draw.line(surf, (45, 48, 55), (sx, sy), (sx, sy - pole_h), pole_w)
+        pygame.draw.ellipse(surf, (40, 42, 48), (sx - 5 * s, sy - 2, 10 * s, 5))
+
+        # --- Housing ---
+        box_w = max(10, int(18 * s))
+        box_h = max(22, int(42 * s))
+        box_x = sx - box_w // 2
+        box_y = sy - pole_h - box_h + 5
+        pygame.draw.rect(surf, (50, 55, 62), (box_x, box_y, box_w, box_h),
+                         border_radius=max(3, int(5 * s)))
+        pygame.draw.rect(surf, (25, 28, 32), (box_x, box_y, box_w, box_h),
+                         max(1, int(1.5 * s)), border_radius=max(3, int(5 * s)))
+
+        # --- Three lights ---
+        r = max(3, int(box_w * 0.30))
+        cx = sx
+        positions = [
+            (box_y + box_h * 0.20, "red",    (255, 55, 45), (90, 30, 28)),
+            (box_y + box_h * 0.50, "yellow", (255, 210, 40), (90, 70, 25)),
+            (box_y + box_h * 0.80, "green",  (40, 220, 80), (30, 80, 40)),
+        ]
+        for cy, name, on_col, off_col in positions:
+            col = on_col if state == name else off_col
+            pygame.draw.circle(surf, col, (int(cx), int(cy)), r)
+            if state == name:
+                pygame.draw.circle(surf, (255, 255, 220),
+                                   (int(cx - r * 0.3), int(cy - r * 0.3)),
+                                   max(1, r // 3))
+            pygame.draw.circle(surf, (20, 22, 25), (int(cx), int(cy)), r, max(1, int(1.2 * s)))
 
 
 # ==========================================
@@ -1364,8 +1979,10 @@ class Vehicle:
         surf.blit(shadow, (cx - sh_w, cy - sh_h // 2 + 2))
 
     def draw_rear(self, surf, cx, cy, scale, color_override=None, depth=0.0):
-        if scale < 0.22: return
-        col = color_override or self.color; s = scale * 1.7
+        if scale < 0.27: return
+        col = color_override or self.color
+        # Slightly larger, cleaner silhouettes so distant traffic still reads as cars.
+        s = scale * (1.82 if self.car_type == "sedan" else 1.92 if self.car_type == "suv" else 1.95)
         self.draw_shadow(surf, cx, cy, s)
         if self.car_type == "sedan": self._draw_sedan_rear(surf, cx, cy, s, col, depth)
         elif self.car_type == "suv": self._draw_suv_rear(surf, cx, cy, s, col, depth)
@@ -1374,6 +1991,55 @@ class Vehicle:
         elif self.car_type == "bus": self._draw_bus_rear(surf, cx, cy, s, col, depth)
         elif self.car_type == "motorcycle": self._draw_motorcycle_rear(surf, cx, cy, s, col, depth)
         else: self._draw_sedan_rear(surf, cx, cy, s, col, depth)
+
+    def _draw_rear_wheel(self, surf, wx, wy, s):
+        """Draw a rear/front-view tire that reads as rubber, not a grey circle.
+
+        The vehicle is viewed from the front or rear, so each wheel is a
+        narrow upright tire. The outer black sidewall is intentionally much
+        darker than the tiny hub so the wheel keeps a clear tire silhouette.
+        """
+        s = max(0.34, float(s))
+        tw = max(5, int(8.6 * s))
+        th = max(11, int(18.5 * s))
+        x = int(wx)
+        y = int(wy)
+
+        # Soft contact shadow directly under the tire.
+        if s > 0.55:
+            shadow_w = max(4, int(tw * 0.95))
+            shadow_h = max(2, int(th * 0.20))
+            pygame.draw.ellipse(
+                surf, (20, 22, 22),
+                (x - shadow_w // 2, y + th // 2 - 1, shadow_w, shadow_h)
+            )
+
+        # Thick black rubber casing.
+        outer = pygame.Rect(x - tw // 2, y - th // 2, tw, th)
+        pygame.draw.ellipse(surf, (10, 11, 12), outer)
+
+        # Dark sidewall inset -- still nearly black, so it cannot be mistaken
+        # for a silver wheel or a grey circular blob.
+        inset = outer.inflate(-max(2, int(1.8 * s)), -max(2, int(2.0 * s)))
+        pygame.draw.ellipse(surf, (34, 36, 38), inset)
+
+        # Tiny vertical tread/sidewall highlight.
+        if s > 0.48:
+            pygame.draw.line(
+                surf, (67, 69, 70),
+                (x - max(1, int(0.9 * s)), outer.top + max(2, int(3 * s))),
+                (x - max(1, int(0.9 * s)), outer.bottom - max(2, int(3 * s))),
+                max(1, int(0.8 * s))
+            )
+
+        # Small hub, kept well inside the tire.
+        hub_w = max(2, int(2.7 * s))
+        hub_h = max(3, int(4.0 * s))
+        hub = pygame.Rect(x - hub_w // 2, y - hub_h // 2, hub_w, hub_h)
+        pygame.draw.ellipse(surf, (105, 108, 110), hub)
+        if hub.w >= 3 and hub.h >= 4:
+            pygame.draw.ellipse(surf, (175, 178, 180), hub.inflate(-1, -1))
+            pygame.draw.ellipse(surf, (65, 68, 70), hub.inflate(-2, -2))
 
     def _draw_sedan_rear(self, surf, cx, cy, s, col, depth):
         body_w = max(10, int(44 * s)); body_h = max(6, int(26 * s))
@@ -1395,8 +2061,7 @@ class Vehicle:
                 pygame.draw.circle(surf, (255, 255, 255), (int(lx), int(cy - body_h * 0.3)), max(2, int(4*s)))
         for side in (-1, 1):
             wx = cx + side * body_w * 0.44
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + 2)), max(3, int(8*s)))
-            pygame.draw.circle(surf, (165, 165, 172), (int(wx), int(cy + 2)), max(2, int(3.5*s)))
+            self._draw_rear_wheel(surf, wx, cy + 2, s)
         plate = pygame.Rect(cx - int(9*s), cy - 1, int(18*s), int(6*s))
         pygame.draw.rect(surf, (240, 235, 220), plate, border_radius=2)
 
@@ -1417,8 +2082,7 @@ class Vehicle:
                 pygame.draw.circle(surf, (255, 255, 255), (int(lx), int(cy - body_h * 0.25)), max(2, int(4*s)))
         for side in (-1, 1):
             wx = cx + side * body_w * 0.44
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + 2)), max(4, int(9*s)))
-            pygame.draw.circle(surf, (165, 165, 172), (int(wx), int(cy + 2)), max(2, int(4*s)))
+            self._draw_rear_wheel(surf, wx, cy + 2, s)
         plate = pygame.Rect(cx - int(10*s), cy - 1, int(20*s), int(6*s))
         pygame.draw.rect(surf, (240, 235, 220), plate, border_radius=2)
 
@@ -1443,8 +2107,7 @@ class Vehicle:
                 pygame.draw.circle(surf, (255, 255, 255), (int(lx), int(cy - int(4*s))), max(2, int(4*s)))
         for side in (-1, 1):
             wx = cx + side * int(26*s)
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + int(7*s))), max(4, int(10*s)))
-            pygame.draw.circle(surf, (170, 170, 178), (int(wx), int(cy + int(7*s))), max(2, int(4*s)))
+            self._draw_rear_wheel(surf, wx, cy + int(7*s), s)
 
     def _draw_van_rear(self, surf, cx, cy, s, col, depth):
         body_w = max(10, int(44 * s)); body_h = max(7, int(34 * s))
@@ -1463,8 +2126,7 @@ class Vehicle:
                 pygame.draw.circle(surf, (255, 255, 255), (int(lx), int(cy - body_h * 0.22)), max(2, int(4*s)))
         for side in (-1, 1):
             wx = cx + side * body_w * 0.42
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + 2)), max(3, int(8*s)))
-            pygame.draw.circle(surf, (165, 165, 172), (int(wx), int(cy + 2)), max(2, int(3.5*s)))
+            self._draw_rear_wheel(surf, wx, cy + 2, s)
         plate = pygame.Rect(cx - int(10*s), cy - 1, int(20*s), int(6*s))
         pygame.draw.rect(surf, (240, 235, 220), plate, border_radius=2)
 
@@ -1486,8 +2148,7 @@ class Vehicle:
                 pygame.draw.circle(surf, (255, 255, 255), (int(lx), int(cy - body_h * 0.15)), max(2, int(4*s)))
         for side in (-1, 1):
             wx = cx + side * body_w * 0.42
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + 3)), max(4, int(9*s)))
-            pygame.draw.circle(surf, (165, 165, 172), (int(wx), int(cy + 3)), max(2, int(4*s)))
+            self._draw_rear_wheel(surf, wx, cy + 3, s)
 
     def _draw_motorcycle_rear(self, surf, cx, cy, s, col, depth):
         body_w = max(4, int(14 * s)); body_h = max(3, int(12 * s))
@@ -1603,9 +2264,10 @@ class PlayerVehicle(Vehicle):
         if self.braking:
             for wx in (cx - int(14*s), cx + int(14*s)):
                 pygame.draw.circle(surf, (255, 255, 255), (int(wx), int(cy - int(4*s))), max(2, int(4*s)))
+        # Player truck tires: upright rear-view tires, clearly separated from
+        # the body.  Do not use large circles here -- those read as side wheels.
         for wx in (cx - int(26*s), cx + int(22*s)):
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + int(8*s))), max(4, int(11*s)))
-            pygame.draw.circle(surf, (200, 200, 205), (int(wx), int(cy + int(8*s))), max(2, int(4.5*s)))
+            self._draw_rear_wheel(surf, wx, cy + int(9*s), s * 1.18)
         plate = pygame.Rect(cx - int(12*s), cy + int(3*s), int(24*s), int(7*s))
         pygame.draw.rect(surf, (240, 235, 220), plate, border_radius=2)
         pygame.draw.rect(surf, (38, 78, 48), plate, 1, border_radius=2)
@@ -1626,7 +2288,7 @@ class AIVehicle(Vehicle):
         self.lane_change_timer = random.uniform(3.0, 8.0)
         self.lane_change_duration = 1.5
         x = road.get_lane_x(lane, "player")
-        car_types = ["sedan", "sedan", "suv", "suv", "truck", "van", "bus", "motorcycle"]
+        car_types = ["sedan", "sedan", "sedan", "suv", "suv", "truck", "van", "bus"]
         colors = [(195, 50, 50), (50, 90, 195), (205, 180, 45), (160, 65, 175), (58, 165, 145), (220, 110, 40), (75, 75, 82), (180, 180, 185)]
         car_type = random.choice(car_types)
         super().__init__(x, z, speed, random.choice(colors), car_type)
@@ -1644,7 +2306,7 @@ class AIVehicle(Vehicle):
     def update(self, dt, road, player, all_cars):
         self.offset_timer -= dt
         if self.offset_timer <= 0:
-            self.target_lateral_offset = random.uniform(-60, 60)
+            self.target_lateral_offset = random.uniform(-28, 28)
             self.offset_timer = random.uniform(3, 6)
         self.lateral_offset += (self.target_lateral_offset - self.lateral_offset) * 2.0 * dt
 
@@ -1665,7 +2327,10 @@ class AIVehicle(Vehicle):
                 self.lane = self.target_lane
                 self.lane_change_timer = random.uniform(4.0, 9.0)
 
-        target_x = road.get_lane_x(self.lane, "player") + self.lateral_offset
+        lane_offset = road.get_lane_x(self.lane, "player")
+        # Lane positions are relative to the road centreline.  The renderer
+        # adds the road curve at this vehicle's z so cars stay on the asphalt.
+        target_x = lane_offset + self.lateral_offset
         self.braking = False
         for other in all_cars:
             if other is self: continue
@@ -1690,20 +2355,30 @@ class AIVehicle(Vehicle):
             elif self.speed > self.target_speed: self.speed -= decel * dt
 
         self.z += self.speed * dt
-        min_x = -HALF_ROAD + 50; max_x = HALF_ROAD - 50
+        min_x = -HALF_ROAD + 190
+        max_x = HALF_ROAD - 190
+        # Keep traffic safely inside the three-lane carriageway.
+        # Apply the vehicle physics first, then enforce the lane bounds.
+        # Previously the clamp happened before update_physics(), which allowed
+        # steering/curve forces to push AI cars back onto the shoulder/grass.
         self.x = max(min_x, min(max_x, target_x))
         self.update_physics(dt, road)
+        self.x = max(min_x, min(max_x, self.x))
         if self.z < player.z - 900: return False
         return True
 
     def draw(self, surf, road, camera_x, camera_y, camera_z, horizon_y, bottom_y, vp_x, bottom_half, width_mult, scale_mult):
         cam_road_x = road.get_road_x(camera_z)
-        proj_x = self.x - cam_road_x
+        # Follow the road centreline at the car's own z.  Without this, cars
+        # remain on a straight world-x line while the highway curves beneath
+        # them, making them appear to drive on the shoulder/grass.
+        road_x_at_car = road.get_road_x(self.z)
+        proj_x = road_x_at_car + self.x - cam_road_x
         p = project_world(proj_x, self.y, self.z, camera_x, camera_y, camera_z, horizon_y, bottom_y, vp_x, bottom_half, width_mult, scale_mult)
         if p is None: return
         cx, cy, scale, depth = p
         cy += self.bounce
-        scale_mult = 1.9 if self.car_type in ("truck", "bus") else 1.7 if self.car_type == "suv" else 1.5 if self.car_type == "van" else 1.3
+        scale_mult = 2.05 if self.car_type in ("truck", "bus") else 1.95 if self.car_type == "suv" else 1.82 if self.car_type == "van" else 1.72
         self.draw_rear(surf, cx, cy, scale * scale_mult, self.color, depth)
 
 
@@ -1723,21 +2398,29 @@ class OppositeVehicle(Vehicle):
         self.target_speed = speed
         if car_type == "truck": self.target_speed *= 0.75
         self.width = 340.0; self.length = 38.0
-        self.lateral_offset = random.uniform(-40, 40)
+        self.lateral_offset = random.uniform(-18, 18)
 
     def update(self, dt, road, player):
         target_x = road.get_lane_x(self.lane, "opposite") + self.lateral_offset
         opp_center = HALF_ROAD + MEDIAN_WIDTH + HALF_ROAD
-        min_x = HALF_ROAD + MEDIAN_WIDTH + 50; max_x = opp_center + HALF_ROAD - 50
+        min_x = HALF_ROAD + MEDIAN_WIDTH + 190
+        max_x = opp_center + HALF_ROAD - 190
+        # Keep opposite traffic inside the opposite carriageway even after
+        # curve/steering physics have been applied.
         self.x = max(min_x, min(max_x, target_x))
         self.z -= self.speed * dt
         self.update_physics(dt, road)
+        self.x = max(min_x, min(max_x, self.x))
         if self.z > player.z + 800 or self.z < player.z - 1200: return False
         return True
 
     def draw(self, surf, road, camera_x, camera_y, camera_z, horizon_y, bottom_y, vp_x, bottom_half, width_mult, scale_mult):
         cam_road_x = road.get_road_x(camera_z)
-        proj_x = self.x - cam_road_x
+        # Follow the road centreline at the car's own z.  Without this, cars
+        # remain on a straight world-x line while the highway curves beneath
+        # them, making them appear to drive on the shoulder/grass.
+        road_x_at_car = road.get_road_x(self.z)
+        proj_x = road_x_at_car + self.x - cam_road_x
         p = project_world(proj_x, self.y, self.z, camera_x, camera_y, camera_z, horizon_y, bottom_y, vp_x, bottom_half, width_mult, scale_mult)
         if p is None: return
         cx, cy, scale, depth = p
@@ -1749,15 +2432,18 @@ class OppositeVehicle(Vehicle):
         body = pygame.Rect(cx - body_w//2, cy - body_h, body_w, body_h)
         pygame.draw.rect(surf, self.color, body, border_radius=max(2, int(4*s)))
         pygame.draw.rect(surf, (22, 25, 28), body, max(1, int(2*s)), border_radius=max(2, int(4*s)))
+        # Front windshield and grille make oncoming cars clearly face the player.
+        windshield = pygame.Rect(int(cx - body_w * 0.30), int(cy - body_h * 0.78), int(body_w * 0.60), max(2, int(body_h * 0.30)))
+        pygame.draw.rect(surf, (48, 62, 76), windshield, border_radius=max(1, int(2*s)))
+        pygame.draw.line(surf, (105, 120, 132), (windshield.centerx, windshield.top + 1), (windshield.centerx, windshield.bottom - 1), max(1, int(s)))
         for side in (-1, 1):
             lx = cx + side * body_w * 0.35
-            pygame.draw.circle(surf, (255, 255, 240), (int(lx), int(cy - body_h * 0.25)), max(3, int(6*s)))
-            pygame.draw.circle(surf, (200, 220, 255), (int(lx), int(cy - body_h * 0.25)), max(2, int(4*s)))
-        pygame.draw.rect(surf, (60, 60, 65), (cx - body_w*0.3, cy - body_h*0.5, body_w*0.6, body_h*0.25))
+            pygame.draw.ellipse(surf, (255, 248, 190), (int(lx - 4*s), int(cy - body_h*0.28 - 3*s), max(3, int(8*s)), max(4, int(6*s))))
+        grille = pygame.Rect(int(cx - body_w*0.24), int(cy - body_h*0.12), int(body_w*0.48), max(2, int(body_h*0.12)))
+        pygame.draw.rect(surf, (35, 38, 42), grille, border_radius=max(1, int(s)))
         for side in (-1, 1):
             wx = cx + side * body_w * 0.42
-            pygame.draw.circle(surf, (18, 18, 22), (int(wx), int(cy + 2)), max(3, int(7*s)))
-            pygame.draw.circle(surf, (165, 165, 172), (int(wx), int(cy + 2)), max(2, int(3*s)))
+            self._draw_rear_wheel(surf, wx, cy + 2, s)
 
 
 # ==========================================
@@ -2198,7 +2884,7 @@ class UI:
         mbg = pygame.Surface((motion_txt.get_width() + 12, motion_txt.get_height() + 6), pygame.SRCALPHA); mbg.fill((10, 10, 14, 200))
         surf.blit(mbg, (16, 84)); surf.blit(motion_txt, (22, 87))
 
-        self._draw_minimap(surf, player, road, cars, opposite_cars)
+        # Minimap / GPS (top-right) removed per request
 
         total_traffic = len(cars) + len(opposite_cars)
         car_txt = self.font_small.render(f"Traffic: {total_traffic} vehicles", True, (190, 190, 190))
@@ -2249,7 +2935,7 @@ class UI:
 # HIGHWAY SCENE (main orchestrator)
 # ==========================================
 class HighwayScene:
-    def __init__(self, screen_w, screen_h, truck_surface=None):
+    def __init__(self, screen_w, screen_h, truck_surface=None, truck_cargo=None, audio_manager=None):
         self.screen_w = screen_w; self.screen_h = screen_h
         self.road = Road(screen_w, screen_h); self.player = PlayerVehicle(); self.camera = CameraSystem()
         self.cars = []; self.opposite_cars = []; self.sound = SoundManager(); self.quiz = MathQuiz(self.sound)
@@ -2354,9 +3040,19 @@ class HighwayScene:
         if cp:
             dist = cp.z - self.player.z
             if 0 < dist < 300 and self.player.speed > 0:
-                self.phase = "braking"; factor = max(0.0, min(1.0, dist / 300)); target = 260 * factor; self.player.speed = max(0, min(self.player.speed, target))
+                # Turn light red early so the player sees it while approaching the zebra
+                if dist < 220:
+                    cp.light_state = "red"
+                self.phase = "braking"
+                factor = max(0.0, min(1.0, dist / 300))
+                target = 260 * factor
+                self.player.speed = max(0, min(self.player.speed, target))
                 if dist < 18:
-                    self.player.speed = 0; self.phase = "stopped"; level = cp.checkpoint_id + 1; self.quiz.generate(level, cp.checkpoint_id, self._on_quiz_success)
+                    self.player.speed = 0
+                    self.phase = "stopped"
+                    cp.light_state = "red"
+                    level = cp.checkpoint_id + 1
+                    self.quiz.generate(level, cp.checkpoint_id, self._on_quiz_success)
             else:
                 if self.phase not in ("entering", "arriving"): self.phase = "cruising"
         else:
@@ -2365,7 +3061,7 @@ class HighwayScene:
     def update(self, dt):
         keys = pygame.key.get_pressed(); self.fade.update(dt); self.background.update(dt)
         if not self.steer_drag: self.player.steer_manual = False
-        if self.fade.state == "out" and self.fade.is_done_fading_out(): self.finished = True; return "arrived"
+        if self.fade.is_done_fading_out(): self.finished = True; return "arrived"
         if self.phase == "arriving" and self.fade.state != "out":
             self._arrive_timer -= dt
             if self._arrive_timer <= 0: self.fade.begin_out()
@@ -2386,11 +3082,11 @@ class HighwayScene:
 
         all_drawables = []; cam_road_x = self.road.get_road_x(self.camera.z)
         for car in self.opposite_cars:
-            proj_x = car.x - cam_road_x
+            proj_x = self.road.get_road_x(car.z) + car.x - cam_road_x
             p = project_world(proj_x, car.y, car.z, self.camera.x, self.camera.y, self.camera.z, self.road.horizon_y, self.road.bottom_y, self.road.vp_x, self.road.bottom_half, 1.0, 1.0)
             if p: all_drawables.append((p[1], car, p, "opposite"))
         for car in self.cars:
-            proj_x = car.x - cam_road_x
+            proj_x = self.road.get_road_x(car.z) + car.x - cam_road_x
             p = project_world(proj_x, car.y, car.z, self.camera.x, self.camera.y, self.camera.z, self.road.horizon_y, self.road.bottom_y, self.road.vp_x, self.road.bottom_half, 1.0, 1.0)
             if p: all_drawables.append((p[1], car, p, "ai"))
         if not self.camera.is_interior():
@@ -2426,3 +3122,5 @@ class HighwayScene:
         if self._crash_flash > 0:
             flash = pygame.Surface((self.screen_w, self.screen_h), pygame.SRCALPHA); flash.fill((255, 80, 60, int(85 * self._crash_flash / 0.35))); surf.blit(flash, (0, 0))
         self.fade.draw(surf)
+
+
